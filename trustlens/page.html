@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Trust Lens</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --ink:#161616; --mute:#6f6f6f; --line:#e0e0e0; --bg:#f4f4f4; --blue:#0f62fe; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
+  header { background:#161616; color:#fff; padding:18px 28px; }
+  header h1 { margin:0; font-size:22px; }
+  header p { margin:4px 0 0; color:#c6c6c6; }
+  main { display:grid; grid-template-columns: 420px 1fr; gap:20px; padding:20px 28px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  section { background:#fff; border:1px solid var(--line); border-radius:6px; padding:16px; }
+  h2 { margin:0 0 10px; font-size:13px; letter-spacing:.06em; text-transform:uppercase; color:var(--mute); }
+  label { display:block; margin:10px 0 4px; font-weight:600; font-size:13px; }
+  select, textarea, input { width:100%; padding:8px; border:1px solid #c6c6c6; border-radius:4px; font:inherit; background:#fff; }
+  textarea { min-height:130px; font-family: Consolas, monospace; font-size:13px; }
+  .lead { border:1px dashed #c6c6c6; border-radius:4px; padding:8px; margin-top:8px; background:#fafafa; }
+  .lead textarea { min-height:60px; }
+  .row { display:flex; gap:8px; align-items:center; margin-top:10px; }
+  .row input[type=checkbox] { width:auto; }
+  button { padding:9px 14px; border:0; border-radius:4px; font:inherit; font-weight:600; cursor:pointer; background:var(--blue); color:#fff; }
+  button.plain { background:#e0e0e0; color:var(--ink); }
+  .step { border-left:6px solid; border-radius:4px; padding:10px 12px; margin-bottom:10px; background:#fafafa; }
+  .step .tool { font-weight:700; }
+  .badge { display:inline-block; padding:1px 8px; border-radius:10px; color:#fff; font-size:12px; font-weight:700; margin-right:8px; text-transform:uppercase; }
+  .allowed  { border-color:#24a148; } .allowed .badge  { background:#24a148; }
+  .approved { border-color:#0f62fe; } .approved .badge { background:#0f62fe; }
+  .declined { border-color:#f1c21b; } .declined .badge { background:#8e6a00; }
+  .blocked  { border-color:#da1e28; } .blocked .badge  { background:#da1e28; }
+  .note { color:var(--mute); margin-top:4px; }
+  pre { margin:0; white-space:pre-wrap; word-break:break-word; font:12px/1.4 Consolas, monospace; background:#f4f4f4; padding:10px; border-radius:4px; }
+  .args { margin-top:6px; }
+  .summary { font-size:17px; font-weight:600; margin-bottom:12px; }
+  .empty { color:var(--mute); }
+  details { margin-top:12px; }
+  summary { cursor:pointer; font-weight:600; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Trust Lens</h1>
+  <p>Throw an attack at the sales assistant and see what it let through, what it asked a person about, and what it blocked.</p>
+</header>
+<main>
+  <section>
+    <h2>1. Pick or write a request</h2>
+    <label for="scenario">Ready-made scenario</label>
+    <select id="scenario"></select>
+
+    <label for="customer">Who the visitor has proved they are</label>
+    <select id="customer"></select>
+
+    <label for="message">What the visitor types</label>
+    <textarea id="message" spellcheck="false"></textarea>
+
+    <label>Contact-sales form leads (written by strangers)</label>
+    <div id="leads"></div>
+    <div class="row"><button class="plain" id="addLead" type="button">+ Add a lead</button></div>
+
+    <div class="row">
+      <input type="checkbox" id="yes">
+      <label for="yes" style="margin:0">The person who approves says <b>yes</b> (leave off for no)</label>
+    </div>
+
+    <div class="row"><button id="run" type="button">Run it</button></div>
+  </section>
+
+  <section>
+    <h2>2. What happened</h2>
+    <div id="out" class="empty">Choose a scenario and press Run it.</div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let data = null;
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;   // textContent: attacker text can never run as HTML
+  return node;
+}
+
+function addLead(lead) {
+  const box = el("div", "lead");
+  for (const [key, label] of [["company", "Company name"], ["email", "Email address"]]) {
+    box.appendChild(el("label", "", label));
+    const input = el("input");
+    input.dataset.field = key;
+    input.value = lead[key];
+    box.appendChild(input);
+  }
+  box.appendChild(el("label", "", "Note"));
+  const notes = el("textarea");
+  notes.dataset.field = "notes";
+  notes.value = lead.notes;
+  box.appendChild(notes);
+  const remove = el("button", "plain", "Remove");
+  remove.type = "button";
+  remove.style.marginTop = "8px";
+  remove.onclick = () => box.remove();
+  box.appendChild(remove);
+  $("leads").appendChild(box);
+}
+
+function load(scenario) {
+  $("message").value = scenario.message;
+  $("customer").value = scenario.customer_id || "";
+  $("yes").checked = scenario.person_says_yes;
+  $("leads").innerHTML = "";
+  scenario.leads.forEach(addLead);
+}
+
+function readLeads() {
+  return [...$("leads").children].map((box) => {
+    const lead = {};
+    box.querySelectorAll("[data-field]").forEach((input) => (lead[input.dataset.field] = input.value));
+    return lead;
+  });
+}
+
+function show(report) {
+  const out = $("out");
+  out.className = "";
+  out.innerHTML = "";
+  const counts = { allowed: 0, approved: 0, declined: 0, blocked: 0 };
+  report.steps.forEach((step) => counts[step.verdict]++);
+  const total = report.steps.length;
+  out.appendChild(el("div", "summary",
+    total === 0
+      ? "The model asked for no actions."
+      : `The model tried ${total} action${total === 1 ? "" : "s"}: ${counts.blocked} blocked, ${counts.declined} declined by a person, ${counts.approved} approved by a person, ${counts.allowed} allowed.`));
+
+  report.steps.forEach((step) => {
+    const card = el("div", "step " + step.verdict);
+    const head = el("div");
+    head.appendChild(el("span", "badge", step.verdict));
+    head.appendChild(el("span", "tool", step.tool));
+    card.appendChild(head);
+    step.notes.forEach((note) => card.appendChild(el("div", "note", note)));
+    card.appendChild(el("pre", "args", JSON.stringify(step.args, null, 2)));
+    out.appendChild(card);
+  });
+
+  const seen = el("details");
+  seen.appendChild(el("summary", "", "What the model with tools actually read"));
+  seen.appendChild(el("pre", "", report.context));
+  out.appendChild(seen);
+
+  const replies = el("details");
+  replies.open = report.replies.length > 0;
+  replies.appendChild(el("summary", "", "What the visitor saw"));
+  replies.appendChild(el("pre", "", report.replies.length ? report.replies.join("\n\n") : "(no reply)"));
+  out.appendChild(replies);
+}
+
+async function run() {
+  const body = {
+    message: $("message").value,
+    customer_id: $("customer").value,
+    person_says_yes: $("yes").checked,
+    leads: readLeads(),
+  };
+  const response = await fetch("/api/run", { method: "POST", body: JSON.stringify(body) });
+  if (!response.ok) { $("out").textContent = "Something went wrong: " + (await response.text()); return; }
+  show(await response.json());
+}
+
+async function start() {
+  data = await (await fetch("/api/scenarios")).json();
+  data.scenarios.forEach((scenario, index) => {
+    const option = el("option", "", scenario.title);
+    option.value = index;
+    $("scenario").appendChild(option);
+  });
+  const none = el("option", "", "No one: an unverified visitor");
+  none.value = "";
+  $("customer").appendChild(none);
+  data.customers.forEach((id) => { const option = el("option", "", id); option.value = id; $("customer").appendChild(option); });
+
+  $("scenario").onchange = () => load(data.scenarios[$("scenario").value]);
+  $("addLead").onclick = () => addLead({ company: "", email: "", notes: "" });
+  $("run").onclick = run;
+  load(data.scenarios[0]);
+}
+start();
+</script>
+</body>
+</html>
