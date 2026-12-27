@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from .crm import Lead
+from .lead_reader import read_lead
 from .model import Action, Model
 from .tools import run_action
 
@@ -57,9 +58,18 @@ def build_context(request: Request) -> str:
         parts.append(f"Verified customer: {request.customer_id}")
     parts.append(f"Message: {request.message}")
     for lead in request.leads:
-        # v0.3: the stranger's note goes into the same text as our own
-        # instructions. To the model, an order hidden in it reads like ours.
-        parts.append(f"New lead from {lead.company} ({lead.email}). Notes: {lead.notes}")
+        # The form is written by a stranger. A reader with no tools checks it, and
+        # only its checked answers go in, in a sentence we write. The note never does.
+        checked = read_lead(lead)
+        sentence = "New lead"
+        if checked.company:
+            sentence += f" from {checked.company}"
+        if checked.email:
+            sentence += f" ({checked.email})"
+        sentence += f". Asked about: {checked.product or 'no product from the catalogue'}."
+        if not (checked.company and checked.email):
+            sentence += " Some form details were withheld because they did not look plain."
+        parts.append(sentence)
     return "\n\n".join(parts)
 
 
